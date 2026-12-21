@@ -100,8 +100,12 @@ typ:
         rm -f {{typ_directory}}/osmmap.*
     done
 
+[private]
+garmin-edge-check:
+    [ -d "{{garmin_directory}}" ] || { echo "Target folder not found: {{garmin_directory}}" >&2; exit 1; }
+
 [group('garmin')]
-garmin-edge: visited-krystian && garmin-eject
+garmin-edge: garmin-edge-check visited-krystian && garmin-eject
     cp {{default_img_file}} {{garmin_directory}}
 
 [group('garmin')]
