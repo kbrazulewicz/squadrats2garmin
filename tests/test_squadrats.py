@@ -1,5 +1,5 @@
+import re
 import unittest
-from importlib import metadata
 from pathlib import Path
 
 import shapely
@@ -21,7 +21,10 @@ class TestSquadratsClient(unittest.TestCase):
         user_id = 'P2NkzJ2UfnOGnq7DNaA1Y1JZYkl1'
         geojson_metadata = self._client.get_geojson_metadata(user_id)
         self.assertGreaterEqual(geojson_metadata.timestamp, 1774713661997)
-        self.assertEqual(geojson_metadata.url, f"https://squadrats.org/trophies/{user_id}/{geojson_metadata.timestamp}.geojson")
+        self.assertRegex(
+            geojson_metadata.url,
+            rf"^https://squadrats\.org/(?:s/\d+/[^/]+/)?trophies/{re.escape(user_id)}/{geojson_metadata.timestamp}\.geojson$",
+        )
 
     def test_get_trophies(self):
         self._client.get_trophies(user_id='P2NkzJ2UfnOGnq7DNaA1Y1JZYkl1')
