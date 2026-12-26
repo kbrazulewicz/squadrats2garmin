@@ -1,1 +1,2 @@
 dist/**/*.img filter=lfs diff=lfs merge=lfs -text
+tests/test_visited/**/*.geojson filter=lfs diff=lfs merge=lfs -text
