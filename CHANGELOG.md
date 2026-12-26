@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-26
+
+### Added
+
+- `ijson` dependency for incremental GeoJSON streaming.
+- Unit tests in `tests/test_visited.py` covering `Path`, `str`, binary stream, and text stream inputs, unused-feature skipping, and invalid source type handling.
+- `AGENTS.md` documenting project overview, key components, and workflow rules.
+
+### Changed
+
+- Switched `GeoJSONProvider`, `SquadratsGeoJsonProvider`, and `SquadratsTrophiesProvider` from full-file `json.load()` to streaming `iter_features()` via `ijson.items(..., "features.item", use_float=True)`.
+- Added `stream: bool = False` support to `SquadratsClient.get_trophies()` so API trophy GeoJSON responses stream directly from `response.raw`.
+- Updated `GeoJSONOSMProducer` to consume streamed features and immediately skip unused features (`squadrats-outline`, `yard`, `yardinho`, `backyards`, `backyardinhos`), lowering peak Python memory in `tests/test_visited.py` from ~39.9 MiB to ~31.6 MiB and tightening `MAX_PEAK_MEMORY_BYTES` to 36 MiB.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
