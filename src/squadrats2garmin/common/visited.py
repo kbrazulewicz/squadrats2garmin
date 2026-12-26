@@ -13,7 +13,7 @@ from shapely import LinearRing, Polygon
 from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 
-from squadrats2garmin.common.osm import AbstractOSMProducer, OSMProducer, Tags, node_to_xml, way_to_xml
+from squadrats2garmin.common.osm import AbstractOSMProducer, OSMProducer, OSMXMLWriter, Tags
 from squadrats2garmin.common.squadrats import SquadratsClient
 from squadrats2garmin.common.tile import Zoom, ZOOM_SQUADRATS, ZOOM_SQUADRATINHOS
 from squadrats2garmin.common.timer import timeit
@@ -80,66 +80,77 @@ class GeoJSONOSMProducer(AbstractOSMProducer, OSMProducer):
         super().__init__()
         self.__provider = provider
 
-    def to_file(self, file: Path) -> None:
-        self.__parse_input()
-        self._to_file(file=file)
-
-    def to_string(self) -> str:
-        self.__parse_input()
-        return self._to_string()
-
-    def __parse_input(self):
-        """OSMProducer protocol"""
+    def _write_elements(self, writer: OSMXMLWriter) -> None:
+        """Stream GeoJSON features directly into ``writer`` as OSM XML."""
         geo_json = self.__provider.load()
-        for feature in geo_json['features']:
+        features = geo_json['features']
+        for idx in range(len(features)):
+            feature = features[idx]
+            features[idx] = None  # allow processed feature coordinates to be GC'd
             feature_name = feature['properties']['name']
             if feature_name in self.__GEOJSON_FEATURES:
                 with timeit(msg=f"Processing {feature_name}"):
-                    self.__shape_to_osm(geom=shapely.orient_polygons(shape(feature)), tags={'name': feature_name})
+                    self.__shape_to_osm(
+                        geom=shapely.orient_polygons(shape(feature)),
+                        writer=writer,
+                        tags={'name': feature_name},
+                    )
 
             # Emit center-point nodes for visited squadrats/squadratinhos
             if feature_name in self.__FEATURE_ZOOM:
                 zoom = self.__FEATURE_ZOOM[feature_name]
+                center_tags = {'grid_center': str(zoom.zoom)}
                 with timeit(msg=f"Generating center points for {feature_name}"):
                     count = 0
                     for tile in self.__scanline_tiles(feature['geometry']['coordinates'], zoom):
-                        self._document.append(node_to_xml(
+                        writer.write_node(
                             element_id=self._next_id(),
                             geom=zoom.to_center_point(tile),
-                            tags={'grid_center': str(zoom.zoom)}
-                        ))
+                            tags=center_tags,
+                        )
                         count += 1
                     logger.debug("Generated %d center points for %s", count, feature_name)
 
-    def __parse_linear_ring(self, ring: LinearRing, tags: Tags | None = None) -> int:
-        """Parse LinearRing"""
-
+    def __parse_linear_ring(
+        self,
+        ring: LinearRing,
+        writer: OSMXMLWriter,
+        tags: Tags | None = None,
+    ) -> int:
+        """Stream LinearRing nodes and way into ``writer``."""
         # first and last node are the same and this needs to be the same object in OSM file
-        node_ids = [self._next_id() for _ in itertools.islice(ring.coords, 0, len(ring.coords) - 1)]
+        coords = ring.coords
+        node_ids: list[int] = []
 
-        for node_id, point in zip(node_ids, ring.coords):
-            self._document.append(node_to_xml(element_id=node_id, geom=point))
+        for point in itertools.islice(coords, 0, len(coords) - 1):
+            node_id = self._next_id()
+            node_ids.append(node_id)
+            writer.write_node(element_id=node_id, geom=point)
 
         node_ids.append(node_ids[0])
 
         way_id = self._next_id()
-        self._document.append(way_to_xml(element_id=way_id, refs=node_ids, tags=tags))
+        writer.write_way(element_id=way_id, refs=node_ids, tags=tags)
         return way_id
 
-    def __parse_multipolygon(self, polygons: Sequence[Polygon], tags: Tags | None = None):
+    def __parse_multipolygon(
+        self,
+        polygons: Sequence[Polygon],
+        writer: OSMXMLWriter,
+        tags: Tags | None = None,
+    ) -> None:
         for poly in polygons:
-            self.__parse_linear_ring(ring=poly.exterior, tags=tags)
+            self.__parse_linear_ring(ring=poly.exterior, writer=writer, tags=tags)
             for inner_ring in poly.interiors:
-                self.__parse_linear_ring(ring=inner_ring, tags=tags)
+                self.__parse_linear_ring(ring=inner_ring, writer=writer, tags=tags)
 
-    def __shape_to_osm(self, geom: BaseGeometry, tags: Tags):
+    def __shape_to_osm(self, geom: BaseGeometry, writer: OSMXMLWriter, tags: Tags) -> None:
         """Write shape to OSM XML"""
         match geom.geom_type:
             case 'MultiPolygon':
-                self.__parse_multipolygon(polygons=geom.geoms, tags=tags)
-                pass
+                self.__parse_multipolygon(polygons=geom.geoms, writer=writer, tags=tags)
             case 'Polygon':
-                self.__parse_multipolygon(polygons=[geom], tags=tags)
+                self.__parse_multipolygon(polygons=[geom], writer=writer, tags=tags)
 
     @staticmethod
     def __scanline_tiles(geojson_coordinates: list, zoom: Zoom) -> Iterator[tuple[int, int]]:

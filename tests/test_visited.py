@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 class TestGeoJSONOSMProducer(unittest.TestCase):
     RESOURCE_DIR = Path(__file__).parent / "test_visited"
 
-    # Initial 400 MiB baseline threshold; tighten once streaming XML generation is implemented.
-    MAX_PEAK_MEMORY_BYTES = 400 * 1024 * 1024
+    # Enforced low-memory ceiling after switching GeoJSONOSMProducer to streaming XML.
+    MAX_PEAK_MEMORY_BYTES = 50 * 1024 * 1024
 
     @parameterized.expand([
         ("P2NkzJ2UfnOGnq7DNaA1Y1JZYkl1_1798285436517.geojson", 16893, 204797)
@@ -104,6 +104,53 @@ class TestGeoJSONOSMProducer(unittest.TestCase):
             )
         self.assertEqual(grid_centers["14"], squadrats_count)
         self.assertEqual(grid_centers["17"], squadratinhos_count)
+
+    def test_to_file_path_and_to_string_match(self):
+        """Verify to_file(Path) and to_string() produce equivalent valid OSM XML."""
+        synthetic_geojson = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {"name": "ubersquadrat"},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [18.5, 54.3],
+                                [18.6, 54.3],
+                                [18.6, 54.4],
+                                [18.5, 54.4],
+                                [18.5, 54.3],
+                            ]
+                        ],
+                    },
+                }
+            ],
+        }
+
+        class _StaticProvider:
+            def load(self) -> dict:
+                return {
+                    "type": "FeatureCollection",
+                    "features": list(synthetic_geojson["features"]),
+                }
+
+        producer = GeoJSONOSMProducer(provider=_StaticProvider())
+        xml_str = producer.to_string()
+        with tempfile.TemporaryDirectory(prefix="test-visited-path-") as tmp_dir:
+            out_path = Path(tmp_dir) / "out.osm"
+            producer.to_file(out_path)
+            self.assertEqual(out_path.read_text(encoding="utf-8"), xml_str)
+
+        root = ET.fromstring(xml_str)
+        self.assertEqual(root.tag, "osm")
+        self.assertEqual(root.attrib.get("version"), "0.6")
+        self.assertEqual(len(root.findall("node")), 4)
+        ways = root.findall("way")
+        self.assertEqual(len(ways), 1)
+        self.assertEqual(len(ways[0].findall("nd")), 5)
+        self.assertEqual(ways[0].findall("nd")[0].attrib["ref"], ways[0].findall("nd")[-1].attrib["ref"])
 
 
 if __name__ == "__main__":

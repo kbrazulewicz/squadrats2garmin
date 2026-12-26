@@ -1,10 +1,14 @@
 """Classes and methods to work with OSM data
 """
+import io
 import itertools
+import os
 import xml.etree.ElementTree as ET
-from abc import ABC
+from abc import ABC, abstractmethod
+from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import Iterator, Protocol
+from typing import IO, Protocol, Self
+from xml.sax.saxutils import quoteattr
 
 from squadrats2garmin.common.timer import timeit
 
@@ -14,31 +18,116 @@ WAY_BASE_ID = 100000000000
 
 type Tags = dict[str, str]
 type Point = tuple[float, ...]
+type OSMOutput = Path | str | os.PathLike[str] | IO[str]
+
+
+class OSMXMLWriter:
+    """Streaming writer for OSM 0.6 XML documents."""
+
+    def __init__(self, stream: IO[str]) -> None:
+        self._stream = stream
+
+    def __enter__(self) -> Self:
+        self._stream.write("<?xml version='1.0' encoding='utf-8'?>\n")
+        self._stream.write('<osm version="0.6">\n')
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        if exc_type is None:
+            self._stream.write("</osm>\n")
+
+    @staticmethod
+    def _format_tags(tags: Tags | None) -> str:
+        if not tags:
+            return ""
+        return "".join(
+            f"<tag k={quoteattr(str(k))} v={quoteattr(str(v))}/>"
+            for k, v in tags.items()
+        )
+
+    def write_node(self, element_id: int, geom: Point, tags: Tags | None = None) -> None:
+        if not tags:
+            self._stream.write(
+                f'<node id="{element_id}" lon="{geom[0]}" lat="{geom[1]}"/>\n'
+            )
+            return
+        self._stream.write(
+            f'<node id="{element_id}" lon="{geom[0]}" lat="{geom[1]}">'
+            f"{self._format_tags(tags)}</node>\n"
+        )
+
+    def write_way(
+        self,
+        element_id: int,
+        refs: Iterable[int],
+        tags: Tags | None = None,
+    ) -> None:
+        tags_xml = self._format_tags(tags)
+        refs_xml = "".join(f'<nd ref="{ref}"/>' for ref in refs)
+        self._stream.write(f'<way id="{element_id}">{tags_xml}{refs_xml}</way>\n')
+
+    def write_multipolygon(
+        self,
+        element_id: int,
+        outer_rings: Iterable[int],
+        inner_rings: Iterable[int] | None = None,
+        tags: Tags | None = None,
+    ) -> None:
+        merged_tags = {'type': 'multipolygon'} | (tags or {})
+        tags_xml = self._format_tags(merged_tags)
+        outer_xml = "".join(
+            f'<member type="way" ref="{way_id}" role="outer"/>'
+            for way_id in outer_rings
+        )
+        inner_xml = "".join(
+            f'<member type="way" ref="{way_id}" role="inner"/>'
+            for way_id in (inner_rings or ())
+        )
+        self._stream.write(
+            f'<relation id="{element_id}">{tags_xml}{outer_xml}{inner_xml}</relation>\n'
+        )
+
 
 class OSMProducer(Protocol):
-    def to_file(self, file: Path) -> None:
+    def to_file(self, file: OSMOutput) -> None:
         ...
+
     def to_string(self) -> str:
         ...
 
 
 class AbstractOSMProducer(ABC, OSMProducer):
-    """Abstract OSM producer class"""
+    """Abstract streaming OSM producer class"""
 
     def __init__(self):
-        self._document: ET.Element = ET.Element("osm", {"version": '0.6'})
         self.__id_generator: Iterator[int] = itertools.count(start=1)
+
+    def _reset_ids(self) -> None:
+        self.__id_generator = itertools.count(start=1)
 
     def _next_id(self) -> int:
         return next(self.__id_generator)
 
-    def _to_file(self, file: Path):
-        with timeit(msg=f"Writing {file}"):
-            ET.ElementTree(self._document).write(file, encoding='unicode', xml_declaration=True)
+    @abstractmethod
+    def _write_elements(self, writer: OSMXMLWriter) -> None:
+        """Stream all OSM elements into ``writer``."""
 
-    def _to_string(self) -> str:
-        with timeit(msg=f"Generate OSM as string"):
-            return ET.tostring(self._document, encoding='unicode', xml_declaration=True)
+    def to_file(self, file: OSMOutput) -> None:
+        self._reset_ids()
+        with timeit(msg=f"Writing {file}"):
+            if isinstance(file, (str, os.PathLike)):
+                with Path(file).open("w", encoding="utf-8") as stream:
+                    with OSMXMLWriter(stream) as writer:
+                        self._write_elements(writer)
+            else:
+                with OSMXMLWriter(file) as writer:
+                    self._write_elements(writer)
+
+    def to_string(self) -> str:
+        with timeit(msg="Generate OSM as string"):
+            buf = io.StringIO()
+            self.to_file(buf)
+            return buf.getvalue()
 
 
 class OSMElement(ABC):

@@ -11,8 +11,7 @@ from fastkml import Placemark
 from fastkml.utils import find
 
 from squadrats2garmin.common.mkgmap import VisitedSquadratsConfig
-from squadrats2garmin.common.osm import Tags, OSMProducer, AbstractOSMProducer, node_to_xml, \
-    way_to_xml, multipolygon_to_xml
+from squadrats2garmin.common.osm import Tags, OSMProducer, AbstractOSMProducer, OSMXMLWriter
 from squadrats2garmin.common.timer import timeit
 from squadrats2garmin.common.visited import GeoJSONOSMProducer, SquadratsTrophiesProvider, SquadratsGeoJsonProvider
 
@@ -27,59 +26,86 @@ class KMLOSMProducer(AbstractOSMProducer, OSMProducer):
         super().__init__()
         self.__kml = kml
 
-    def to_file(self, file: Path) -> None:
-        """OSMProducer protocol"""
-        self.__parse_input()
-        self._to_file(file=file)
-
-    def to_string(self) -> str:
-        """OSMProducer protocol"""
-        self.__parse_input()
-        return self._to_string()
-
-    def __parse_input(self):
+    def _write_elements(self, writer: OSMXMLWriter) -> None:
         logger.info("Processing KML data")
         for placemark_name in self.__KML_PLACEMARKS:
             with timeit(msg=f"Processing {placemark_name}"):
                 placemark: Placemark = find(self.__kml, name=placemark_name)
-                self.__kml_placemark_to_osm(placemark=placemark, tags={'name': placemark_name})
+                self.__kml_placemark_to_osm(
+                    placemark=placemark,
+                    writer=writer,
+                    tags={'name': placemark_name},
+                )
 
-    def __parse_kml_linear_ring(self, ring: fastkml.geometry.LinearRing) -> int:
+    def __parse_kml_linear_ring(
+        self,
+        ring: fastkml.geometry.LinearRing,
+        writer: OSMXMLWriter,
+    ) -> int:
         """Parse fastkml.geometry.LinearRing"""
         coords = ring.kml_coordinates.coords
 
         # first and last node are the same and this needs to be the same object in OSM file
-        node_ids = [self._next_id() for _ in itertools.islice(coords, 0, len(coords) - 1)]
-
-        for node_id, point in zip(node_ids, coords):
-            self._document.append(node_to_xml(element_id=node_id, geom=point))
+        node_ids: list[int] = []
+        for point in itertools.islice(coords, 0, len(coords) - 1):
+            node_id = self._next_id()
+            node_ids.append(node_id)
+            writer.write_node(element_id=node_id, geom=point)
 
         node_ids.append(node_ids[0])
 
         way_id = self._next_id()
-        self._document.append(way_to_xml(element_id=way_id, refs=node_ids))
+        writer.write_way(element_id=way_id, refs=node_ids)
         return way_id
 
-    def __parse_kml_multipolygon(self, polygons: list[fastkml.geometry.Polygon], tags: Tags | None = None) -> None:
+    def __parse_kml_multipolygon(
+        self,
+        polygons: list[fastkml.geometry.Polygon],
+        writer: OSMXMLWriter,
+        tags: Tags | None = None,
+    ) -> None:
         """Parse fastkml.geometry.Polygon"""
         outer: list[int] = []
         inner: list[int] = []
 
         for poly in polygons:
-            outer.append(self.__parse_kml_linear_ring(ring=poly.outer_boundary.kml_geometry))
+            outer.append(
+                self.__parse_kml_linear_ring(ring=poly.outer_boundary.kml_geometry, writer=writer)
+            )
             inner.extend(
-                [self.__parse_kml_linear_ring(ring=boundary.kml_geometry) for boundary in poly.inner_boundaries])
+                [
+                    self.__parse_kml_linear_ring(ring=boundary.kml_geometry, writer=writer)
+                    for boundary in poly.inner_boundaries
+                ]
+            )
 
-        self._document.append(multipolygon_to_xml(
-            element_id=self._next_id(), outer_rings=outer, inner_rings=inner, tags=tags))
+        writer.write_multipolygon(
+            element_id=self._next_id(),
+            outer_rings=outer,
+            inner_rings=inner,
+            tags=tags,
+        )
 
-    def __kml_placemark_to_osm(self, placemark: Placemark, tags: Tags):
+    def __kml_placemark_to_osm(
+        self,
+        placemark: Placemark,
+        writer: OSMXMLWriter,
+        tags: Tags,
+    ) -> None:
         """Write fastkml.Placemark to OSM XML"""
         # use kml_geometry as it doesn't require recalculation
         if isinstance(placemark.kml_geometry, fastkml.geometry.MultiGeometry):
-            self.__parse_kml_multipolygon(polygons=placemark.kml_geometry.kml_geometries, tags=tags)
+            self.__parse_kml_multipolygon(
+                polygons=placemark.kml_geometry.kml_geometries,
+                writer=writer,
+                tags=tags,
+            )
         elif isinstance(placemark.kml_geometry, fastkml.geometry.Polygon):
-            self.__parse_kml_multipolygon(polygons=[placemark.kml_geometry], tags=tags)
+            self.__parse_kml_multipolygon(
+                polygons=[placemark.kml_geometry],
+                writer=writer,
+                tags=tags,
+            )
         else:
             return
 
