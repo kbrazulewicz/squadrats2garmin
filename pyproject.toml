@@ -39,3 +39,6 @@ required-environments = [
   "sys_platform == 'linux' and platform_machine == 'aarch64'",
 ]
 
+[tool.pytest.ini_options]
+log_cli = true
+log_cli_level = "DEBUG"

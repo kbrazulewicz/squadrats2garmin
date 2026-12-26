@@ -57,7 +57,7 @@ class SquadratsGeoJsonProvider(GeoJSONProvider):
 
     @_load_from.register
     def _(self, source: io.TextIOBase) -> dict:
-        logger.info("Reading GeoJSON data from TextIOWrapper stream")
+        logger.debug("Reading GeoJSON data from TextIOWrapper stream")
         return json.load(source)
 
     @_load_from.register
@@ -109,7 +109,7 @@ class GeoJSONOSMProducer(AbstractOSMProducer, OSMProducer):
                             tags={'grid_center': str(zoom.zoom)}
                         ))
                         count += 1
-                    logger.info("Generated %d center points for %s", count, feature_name)
+                    logger.debug("Generated %d center points for %s", count, feature_name)
 
     def __parse_linear_ring(self, ring: LinearRing, tags: Tags | None = None) -> int:
         """Parse LinearRing"""
