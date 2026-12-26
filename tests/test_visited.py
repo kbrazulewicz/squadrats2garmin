@@ -1,10 +1,13 @@
 import gc
+import io
+import json
 import logging
 import tempfile
 import tracemalloc
 import unittest
 import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 from parameterized import parameterized
 
@@ -15,8 +18,8 @@ logger = logging.getLogger(__name__)
 class TestGeoJSONOSMProducer(unittest.TestCase):
     RESOURCE_DIR = Path(__file__).parent / "test_visited"
 
-    # Enforced low-memory ceiling after switching GeoJSONOSMProducer to streaming XML.
-    MAX_PEAK_MEMORY_BYTES = 50 * 1024 * 1024
+    # Enforced low-memory ceiling after switching GeoJSONOSMProducer to streaming XML and GeoJSON.
+    MAX_PEAK_MEMORY_BYTES = 36 * 1024 * 1024
 
     @parameterized.expand([
         ("P2NkzJ2UfnOGnq7DNaA1Y1JZYkl1_1798285436517.geojson", 16893, 204797)
@@ -37,7 +40,7 @@ class TestGeoJSONOSMProducer(unittest.TestCase):
             gc.collect()
             tracemalloc.start()
             try:
-                with geojson_path.open("r", encoding="utf-8") as geojson_file:
+                with geojson_path.open("rb") as geojson_file:
                     producer = GeoJSONOSMProducer(
                         provider=SquadratsGeoJsonProvider(source=geojson_file)
                     )
@@ -130,11 +133,8 @@ class TestGeoJSONOSMProducer(unittest.TestCase):
         }
 
         class _StaticProvider:
-            def load(self) -> dict:
-                return {
-                    "type": "FeatureCollection",
-                    "features": list(synthetic_geojson["features"]),
-                }
+            def iter_features(self) -> Iterator[dict]:
+                yield from synthetic_geojson["features"]
 
         producer = GeoJSONOSMProducer(provider=_StaticProvider())
         xml_str = producer.to_string()
@@ -151,6 +151,67 @@ class TestGeoJSONOSMProducer(unittest.TestCase):
         self.assertEqual(len(ways), 1)
         self.assertEqual(len(ways[0].findall("nd")), 5)
         self.assertEqual(ways[0].findall("nd")[0].attrib["ref"], ways[0].findall("nd")[-1].attrib["ref"])
+
+    def test_provider_streams_sources_and_skips_unused_features(self):
+        """Verify SquadratsGeoJsonProvider streams Path, str, binary, and text inputs and skips unused features."""
+        payload = json.dumps({
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [[18.0, 54.0], [18.1, 54.0], [18.1, 54.1], [18.0, 54.1], [18.0, 54.0]]
+                        ],
+                    },
+                    "properties": {"name": "squadrats-outline"},
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [[18.5, 54.3], [18.6, 54.3], [18.6, 54.4], [18.5, 54.4], [18.5, 54.3]]
+                        ],
+                    },
+                    "properties": {"name": "ubersquadrat"},
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [[18.2, 54.2], [18.3, 54.2], [18.3, 54.3], [18.2, 54.3], [18.2, 54.2]]
+                        ],
+                    },
+                    "properties": {"name": "backyardinhos"},
+                },
+            ],
+        })
+
+        with tempfile.TemporaryDirectory(prefix="test-visited-sources-") as tmp_dir:
+            geojson_path = Path(tmp_dir) / "sample.geojson"
+            geojson_path.write_text(payload, encoding="utf-8")
+
+            sources = [
+                geojson_path,
+                str(geojson_path),
+                io.BytesIO(payload.encode("utf-8")),
+                io.StringIO(payload),
+            ]
+            for source in sources:
+                xml_str = GeoJSONOSMProducer(
+                    provider=SquadratsGeoJsonProvider(source=source)
+                ).to_string()
+                root = ET.fromstring(xml_str)
+                ways = root.findall("way")
+                self.assertEqual(len(ways), 1)
+                tags = {t.attrib["k"]: t.attrib["v"] for t in ways[0].findall("tag")}
+                self.assertEqual(tags, {"name": "ubersquadrat"})
+
+        with self.assertRaises(TypeError):
+            list(SquadratsGeoJsonProvider(source=12345).iter_features())  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

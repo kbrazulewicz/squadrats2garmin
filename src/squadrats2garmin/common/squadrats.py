@@ -56,12 +56,17 @@ class SquadratsClient:
         response.raise_for_status()
         return GeoJsonMetadata(**response.json())
 
-    def get_trophies(self, user_id: str, geojson_metadata: GeoJsonMetadata|None = None) -> Response:
+    def get_trophies(
+        self,
+        user_id: str,
+        geojson_metadata: GeoJsonMetadata | None = None,
+        stream: bool = False,
+    ) -> Response:
         with timeit(msg=f"Fetching trophies for user {user_id}"):
             if geojson_metadata is None:
                 geojson_metadata = self.get_geojson_metadata(user_id)
 
-            response = self._session.get(geojson_metadata.url, timeout=self._timeout)
+            response = self._session.get(geojson_metadata.url, timeout=self._timeout, stream=stream)
             response.raise_for_status()
             return response
 

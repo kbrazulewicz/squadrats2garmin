@@ -1,6 +1,5 @@
 import io
 import itertools
-import json
 import logging
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
@@ -8,6 +7,7 @@ from functools import singledispatchmethod
 from pathlib import Path
 from typing import IO, Protocol
 
+import ijson
 import shapely
 from shapely import LinearRing, Polygon
 from shapely.geometry import shape
@@ -20,8 +20,19 @@ from squadrats2garmin.common.timer import timeit
 
 logger = logging.getLogger(__name__)
 
+
+class _TextToBytesReader:
+    """Adapts an ``io.TextIOBase`` stream to a UTF-8 byte reader for ``ijson``."""
+
+    def __init__(self, text_stream: io.TextIOBase) -> None:
+        self._stream = text_stream
+
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size).encode("utf-8")
+
+
 class GeoJSONProvider(Protocol):
-    def load(self) -> dict:
+    def iter_features(self) -> Iterator[dict]:
         ...
 
 
@@ -30,40 +41,59 @@ class SquadratsTrophiesProvider(GeoJSONProvider):
         self.__user_id: str = user_id
         self.__client = SquadratsClient()
 
-    def load(self):
+    def iter_features(self) -> Iterator[dict]:
         """GeoJSONProvider protocol"""
         logger.info("Fetching Squadrats data")
-        return self.__client.get_trophies(user_id=self.__user_id).json()
+        with self.__client.get_trophies(user_id=self.__user_id, stream=True) as response:
+            response.raw.decode_content = True
+            yield from ijson.items(response.raw, "features.item", use_float=True)
 
 
 class SquadratsGeoJsonProvider(GeoJSONProvider):
-    def __init__(self, source: str | Path | IO[str] | IO[bytes] | io.TextIOBase) -> None:
-        self.__source = source
+    _DEFAULT_CHUNK_SIZE = 64 * 1024
 
-    def load(self):
+    def __init__(
+        self,
+        source: str | Path | IO[bytes] | IO[str] | io.BufferedIOBase | io.RawIOBase | io.TextIOBase,
+        chunk_size: int = _DEFAULT_CHUNK_SIZE,
+    ) -> None:
+        self.__source = source
+        self.__chunk_size = chunk_size
+
+    def iter_features(self) -> Iterator[dict]:
         """GeoJSONProvider protocol"""
-        return self._load_from(self.__source)
+        yield from self._iter_from(self.__source)
 
     @singledispatchmethod
-    def _load_from(self, source) -> dict:
+    def _iter_from(self, source) -> Iterator[dict]:
         raise TypeError(f"Unsupported GeoJSON source type: {type(source)}")
 
-    @_load_from.register
-    def _(self, source: str | Path) -> dict:
+    @_iter_from.register
+    def _(self, source: str | Path) -> Iterator[dict]:
         path = Path(source)
-        logger.info("Reading GeoJSON data from %s", path)
-        with path.open("r", encoding="utf-8") as f:
-            return json.load(f)
+        logger.info("Streaming GeoJSON data from %s", path)
+        with path.open("rb", buffering=self.__chunk_size) as f:
+            yield from ijson.items(f, "features.item", use_float=True, buf_size=self.__chunk_size)
 
-    @_load_from.register
-    def _(self, source: io.TextIOBase) -> dict:
-        logger.debug("Reading GeoJSON data from TextIOWrapper stream")
-        return json.load(source)
+    @_iter_from.register
+    def _(self, source: io.BufferedIOBase | io.RawIOBase) -> Iterator[dict]:
+        logger.debug("Streaming GeoJSON data from binary stream")
+        yield from ijson.items(source, "features.item", use_float=True, buf_size=self.__chunk_size)
 
-    @_load_from.register
-    def _(self, source: IO) -> dict:
-        logger.info("Reading GeoJSON data from stream")
-        return json.load(source)
+    @_iter_from.register
+    def _(self, source: io.TextIOBase) -> Iterator[dict]:
+        logger.debug("Streaming GeoJSON data from text stream")
+        yield from ijson.items(
+            _TextToBytesReader(source),
+            "features.item",
+            use_float=True,
+            buf_size=self.__chunk_size,
+        )
+
+    @_iter_from.register
+    def _(self, source: IO) -> Iterator[dict]:
+        logger.debug("Streaming GeoJSON data from stream")
+        yield from ijson.items(source, "features.item", use_float=True, buf_size=self.__chunk_size)
 
 
 class GeoJSONOSMProducer(AbstractOSMProducer, OSMProducer):
@@ -82,13 +112,14 @@ class GeoJSONOSMProducer(AbstractOSMProducer, OSMProducer):
 
     def _write_elements(self, writer: OSMXMLWriter) -> None:
         """Stream GeoJSON features directly into ``writer`` as OSM XML."""
-        geo_json = self.__provider.load()
-        features = geo_json['features']
-        for idx in range(len(features)):
-            feature = features[idx]
-            features[idx] = None  # allow processed feature coordinates to be GC'd
+        for feature in self.__provider.iter_features():
             feature_name = feature['properties']['name']
-            if feature_name in self.__GEOJSON_FEATURES:
+            is_geometry_feature = feature_name in self.__GEOJSON_FEATURES
+            is_center_feature = feature_name in self.__FEATURE_ZOOM
+            if not is_geometry_feature and not is_center_feature:
+                continue
+
+            if is_geometry_feature:
                 with timeit(msg=f"Processing {feature_name}"):
                     self.__shape_to_osm(
                         geom=shapely.orient_polygons(shape(feature)),
@@ -97,7 +128,7 @@ class GeoJSONOSMProducer(AbstractOSMProducer, OSMProducer):
                     )
 
             # Emit center-point nodes for visited squadrats/squadratinhos
-            if feature_name in self.__FEATURE_ZOOM:
+            if is_center_feature:
                 zoom = self.__FEATURE_ZOOM[feature_name]
                 center_tags = {'grid_center': str(zoom.zoom)}
                 with timeit(msg=f"Generating center points for {feature_name}"):
