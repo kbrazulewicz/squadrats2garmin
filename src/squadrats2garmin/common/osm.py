@@ -29,7 +29,7 @@ class OSMXMLWriter:
 
     def __enter__(self) -> Self:
         self._stream.write("<?xml version='1.0' encoding='utf-8'?>\n")
-        self._stream.write('<osm version="0.6">\n')
+        self._stream.write("<osm version='0.6' generator='Squadrats2Garmin'>\n")
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
