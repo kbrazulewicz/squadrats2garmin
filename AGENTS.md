@@ -6,7 +6,7 @@
 
 - **CLI Entry Points** (`src/squadrats2garmin/`):
   - `grid` (`squadrats2garmin.py`) — Generates Squadrat and Squadratinho grid overlays as OSM XML for configured regions and compiles them into Garmin `.img` files.
-  - `visited` (`visited_squadrats.py`) — Generates Garmin `.img` overlays of visited Squadrats/Squadratinhos and trophies from a Squadrats user ID, GeoJSON, or KML input.
+  - `visited` (`visited_squadrats.py`) — Generates Garmin `.img` overlays of visited Squadrats/Squadratinhos and trophies from a Squadrats user ID or GeoJSON input.
   - `poly` (`poly_download.py`) — Downloads country/region boundary polygons (GeoJSON/POLY) from OpenStreetMap / Overpass API.
 - **Core Library** (`src/squadrats2garmin/common/`):
   - `osm.py` — Streaming OSM 0.6 XML writer (`OSMXMLWriter`) and `OSMProducer` / `AbstractOSMProducer` abstractions.

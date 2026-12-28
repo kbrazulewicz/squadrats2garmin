@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- Unit tests in `tests/test_visited.py` verifying `visited` CLI argument parsing (`-u`/`--user-id`, `-g`/`--geojson`, and rejection of `-k`/`--kml`).
+
+### Removed
+
+- KML input handling (`KMLOSMProducer`, `-k`/`--kml` CLI option, and unneeded imports) from `visited_squadrats.py`.
+- Unused `fastkml` dependency from `pyproject.toml`.
+- `visited-kml` recipe from `justfile`.
+
 ## [0.3.1] - 2026-12-26
 
 ### Added

@@ -66,10 +66,6 @@ grid target: clean
     ls -l $pattern
     #cp $pattern {{garmin_directory}}
 
-# Generate visited map from KML
-visited-kml kml="squadrats.kml": clean
-    uv run visited --verbose --kml {{kml}} --output {{default_img_file}}
-
 # Generate visited map from a Squadrats user ID
 visited-user user_id output: clean
     uv run visited --verbose --keep --user-id {{user_id}} --output {{output}}

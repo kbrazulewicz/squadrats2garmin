@@ -9,8 +9,10 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
+from unittest import mock
 from parameterized import parameterized
 
+from squadrats2garmin.visited_squadrats import parse_args
 from squadrats2garmin.common.visited import GeoJSONOSMProducer, SquadratsGeoJsonProvider
 
 logger = logging.getLogger(__name__)
@@ -212,6 +214,29 @@ class TestGeoJSONOSMProducer(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             list(SquadratsGeoJsonProvider(source=12345).iter_features())  # type: ignore[arg-type]
+
+
+class TestVisitedSquadratsCLI(unittest.TestCase):
+    def test_parse_args_accepts_user_id_and_geojson(self):
+        with mock.patch("sys.argv", ["visited", "-u", "user123", "-o", "out.img"]):
+            args = parse_args()
+            self.assertEqual(args.user_id, "user123")
+            self.assertIsNone(args.geojson)
+            self.assertEqual(args.output, "out.img")
+
+        with mock.patch("sys.argv", ["visited", "-g", "input.geojson", "-o", "out.img"]):
+            args = parse_args()
+            self.assertIsNone(args.user_id)
+            self.assertEqual(args.geojson, Path("input.geojson"))
+            self.assertEqual(args.output, "out.img")
+
+    def test_parse_args_rejects_kml(self):
+        for flag in ("-k", "--kml"):
+            with self.subTest(flag=flag):
+                with mock.patch("sys.argv", ["visited", flag, "input.kml", "-o", "out.img"]):
+                    with self.assertRaises(SystemExit) as ctx:
+                        parse_args()
+                    self.assertNotEqual(ctx.exception.code, 0)
 
 
 if __name__ == "__main__":
