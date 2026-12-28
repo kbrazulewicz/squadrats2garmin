@@ -1,4 +1,5 @@
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -111,15 +112,22 @@ class TestShapelyTileGenerator(unittest.TestCase):
         """
         region = self.region['ES-CN']
 
-        with self.subTest(msg=f"{ZOOM_SQUADRATS}"):
-            tiles = self._generator.generate_rows(poly=region.coords, zoom=ZOOM_SQUADRATS)
-            with Path(f"output/{region.name}-14.geojson").open(mode="w") as f:
-                f.write(tiles_to_geojson(tiles=tiles, zoom=ZOOM_SQUADRATS))
+        with tempfile.TemporaryDirectory(prefix="test-squadrats-") as tmp_dir:
+            output_dir = Path(tmp_dir)
 
-        with self.subTest(msg=f"{ZOOM_SQUADRATINHOS}"):
-            tiles = self._generator.generate_rows(poly=region.coords, zoom=ZOOM_SQUADRATINHOS)
-            with Path(f"output/{region.name}-17.geojson").open(mode="w") as f:
-                f.write(tiles_to_geojson(tiles=tiles, zoom=ZOOM_SQUADRATINHOS))
+            with self.subTest(msg=f"{ZOOM_SQUADRATS}"):
+                tiles = self._generator.generate_rows(poly=region.coords, zoom=ZOOM_SQUADRATS)
+                out_path = output_dir / f"{region.name}-14.geojson"
+                with out_path.open(mode="w") as f:
+                    f.write(tiles_to_geojson(tiles=tiles, zoom=ZOOM_SQUADRATS))
+                self.assertGreater(out_path.stat().st_size, 0)
+
+            with self.subTest(msg=f"{ZOOM_SQUADRATINHOS}"):
+                tiles = self._generator.generate_rows(poly=region.coords, zoom=ZOOM_SQUADRATINHOS)
+                out_path = output_dir / f"{region.name}-17.geojson"
+                with out_path.open(mode="w") as f:
+                    f.write(tiles_to_geojson(tiles=tiles, zoom=ZOOM_SQUADRATINHOS))
+                self.assertGreater(out_path.stat().st_size, 0)
 
 
 class TestSquadrats(unittest.TestCase):
