@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
+### Added
+
+- GitHub Actions workflow (`.github/workflows/publish-pypi.yml`) to run tests and automatically publish the Python wheel to PyPI via OIDC Trusted Publishing when `project.version` changes on `main`.
+- Tracked `uv.lock` for reproducible dependency resolution in CI and local environments.
+
+### Changed
+
+- Updated `test_write_geojson` in `tests/test_squadrats.py` to write generated GeoJSON files to a temporary directory instead of a local `output/` directory.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
