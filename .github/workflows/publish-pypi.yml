@@ -77,8 +77,6 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10
-        with:
-          cache-dependency-glob: "**/pyproject.toml"
 
       - name: Set up Python
         run: uv python install
