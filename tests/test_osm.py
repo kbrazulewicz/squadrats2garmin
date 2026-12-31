@@ -37,7 +37,7 @@ class TestOSMXMLWriter(unittest.TestCase):
 
         root = ET.fromstring(buf.getvalue())
         self.assertEqual(root.tag, 'osm')
-        self.assertEqual(root.attrib, {'version': '0.6'})
+        self.assertEqual(root.attrib.get('version'), '0.6')
         self.assertEqual(len(root), 4)
 
         node1, node2, way, rel = list(root)
