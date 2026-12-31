@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-31
+
+### Added
+
+- `COORD_DECIMAL_PLACES` constant (`8`) and `format_coord()` helper in `squadrats2garmin.common.osm` to standardize OSM XML coordinate formatting for `mkgmap` and OpenJDK `Double.parseDouble` fast-path parsing.
+- Unit tests in `tests/test_osm.py` for `format_coord()` and node coordinate serialization, plus per-node coordinate format verification in `tests/test_visited.py`.
+- Dependabot configuration (`.github/dependabot.yml`) for `github-actions` and `uv`.
+
+### Changed
+
+- Routed all OSM XML node coordinate serialization (`OSMXMLWriter.write_node`, `Node.get_element_attributes`, `node_to_xml`) through `format_coord()` (rounding to 8 decimal places, stripping trailing zeros/decimal point, avoiding scientific notation, and normalizing `-0` to `0`).
+- Added `generator='Squadrats2Garmin'` attribute to the `<osm>` root element in `OSMXMLWriter` and updated `TestOSMXMLWriter.test_writes_nodes_ways_and_multipolygon` to assert only the `version` attribute.
+- Pinned GitHub Actions in `.github/workflows/publish-pypi.yml` to version tags.
+
 ## [0.4.1] - 2026-12-28
 
 ### Added
