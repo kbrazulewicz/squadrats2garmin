@@ -16,9 +16,22 @@ from squadrats2garmin.common.timer import timeit
 # 4^17 = 17 179 869 184
 WAY_BASE_ID = 100000000000
 
+# 8 decimal places (~1.1 mm at the equator) is ~33x finer than mkgmap's 30-bit
+# internal Coord step (360° / 2^30 ≈ 3.35e-7°) and keeps all valid coordinates
+# within <= 11 significant digits, staying well below OpenJDK's 15-digit
+# Double.parseDouble fast-path limit (avoiding FDBigInteger fallback).
+COORD_DECIMAL_PLACES = 8
+_COORD_FORMAT = f".{COORD_DECIMAL_PLACES}f"
+
 type Tags = dict[str, str]
 type Point = tuple[float, ...]
 type OSMOutput = Path | str | os.PathLike[str] | IO[str]
+
+
+def format_coord(value: float) -> str:
+    """Format a latitude or longitude coordinate for OSM XML serialization."""
+    formatted = format(value, _COORD_FORMAT).rstrip("0").rstrip(".")
+    return "0" if formatted == "-0" else formatted
 
 
 class OSMXMLWriter:
@@ -46,13 +59,15 @@ class OSMXMLWriter:
         )
 
     def write_node(self, element_id: int, geom: Point, tags: Tags | None = None) -> None:
+        lon = format_coord(geom[0])
+        lat = format_coord(geom[1])
         if not tags:
             self._stream.write(
-                f'<node id="{element_id}" lon="{geom[0]}" lat="{geom[1]}"/>\n'
+                f'<node id="{element_id}" lon="{lon}" lat="{lat}"/>\n'
             )
             return
         self._stream.write(
-            f'<node id="{element_id}" lon="{geom[0]}" lat="{geom[1]}">'
+            f'<node id="{element_id}" lon="{lon}" lat="{lat}">'
             f"{self._format_tags(tags)}</node>\n"
         )
 
@@ -210,8 +225,8 @@ class Node(OSMElement):
 
     def get_element_attributes(self) -> dict:
         return super().get_element_attributes() | {
-            'lat': str(self.lat),
-            'lon': str(self.lon)
+            'lat': format_coord(self.lat),
+            'lon': format_coord(self.lon)
         }
 
 
@@ -313,8 +328,8 @@ def node_to_xml(element_id: int, geom: Point, tags: Tags | None = None) -> ET.El
         name=Node.TAG,
         attrs={
             'id': str(element_id),
-            'lon': str(geom[0]),
-            'lat': str(geom[1]),
+            'lon': format_coord(geom[0]),
+            'lat': format_coord(geom[1]),
         },
         tags=tags
     )

@@ -87,7 +87,17 @@ class TestGeoJSONOSMProducer(unittest.TestCase):
                 root_version = elem.attrib.get("version")
             elif event == "end":
                 element_counts[elem.tag] += 1
-                if elem.tag == "tag":
+                if elem.tag == "node":
+                    for attr in ("lat", "lon"):
+                        val = elem.attrib[attr]
+                        self.assertNotIn("e", val.lower(), f"Scientific notation in {attr}={val!r}")
+                        self.assertNotEqual(val, "-0", f"Negative zero in {attr}={val!r}")
+                        if "." in val:
+                            frac = val.split(".", 1)[1]
+                            self.assertLessEqual(len(frac), 8, f">8 fractional digits in {attr}={val!r}")
+                        sig_digits = val.lstrip("-").replace(".", "").lstrip("0")
+                        self.assertLessEqual(len(sig_digits), 15, f">15 significant digits in {attr}={val!r}")
+                elif elem.tag == "tag":
                     key = elem.attrib.get("k")
                     val = elem.attrib.get("v", "")
                     if key == "name":
